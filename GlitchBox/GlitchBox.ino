@@ -1,6 +1,7 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#include "icons.h"
 
 // ------------[ DISPLAY ]----------------
 #define SDA_PIN 8
@@ -45,6 +46,10 @@ void draw_diamond(int cx, int cy, int r, uint16_t color) {
 }
 
 void startup_animation() {
+  display.clearDisplay();
+  display.drawBitmap(32, 0, skull.img, skull.width, skull.height, SSD1306_WHITE);
+  display.display();
+  delay(3000);
   int cx = SCREEN_W / 2, cy = SCREEN_H / 2;
   for (float i=2; i<70; i*=1.25) {
     display.clearDisplay();
