@@ -50,18 +50,47 @@ static int32_t floor_div(int32_t a, int32_t b) {
   return q;
 }
 
-void draw_diamond(int cx, int cy, int r, uint16_t color) {
-  display.drawLine(cx, cy - r, cx + r, cy, color);
-  display.drawLine(cx, cy - r, cx - r, cy, color);
-  display.drawLine(cx, cy + r, cx + r, cy, color);
-  display.drawLine(cx, cy + r, cx - r, cy, color);
-}
-
 void startup_animation() {
+  const int W = skull.width, H = skull.height, ROW = (W + 7) / 8;
+
+  for (int f = 0; f < 19; f++) {
+    display.clearDisplay();
+    for (int y = 0, h; y < H; y += h) {
+      h = min((int)random(2, 10), H - y);
+      int dx = (random(100) < 20 + f * 3) ? random(-6 - f, 7 + f) : 0;
+      display.drawBitmap(32 + dx, y, skull.img + y * ROW, W, h, SSD1306_WHITE);
+    }
+    for (int i = random(4); i > 0; i--)
+      display.drawFastHLine(random(SCREEN_W), random(SCREEN_H), random(8, 48),
+                            random(2) ? SSD1306_WHITE : SSD1306_BLACK);
+    display.invertDisplay(random(100) < 12);
+    display.display();
+    delay(random(30, 80));
+  }
+
+  display.invertDisplay(false);
   display.clearDisplay();
-  display.drawBitmap(32, 0, skull.img, skull.width, skull.height, SSD1306_WHITE);
+  display.drawBitmap(32, 0, skull.img, W, H, SSD1306_WHITE);
   display.display();
-  delay(1000);
+  delay(750);
+
+  for (int f = 0; f < 19; f++) {
+    display.clearDisplay();
+    for (int y = 0, h; y < H; y += h) {
+      h = min((int)random(2, 10), H - y);
+      int dx = (random(100) < 20 + f * 3) ? random(-6 - f, 7 + f) : 0;
+      display.drawBitmap(32 + dx, y, skull.img + y * ROW, W, h, SSD1306_WHITE);
+    }
+    for (int i = random(4); i > 0; i--)
+      display.drawFastHLine(random(SCREEN_W), random(SCREEN_H), random(8, 48),
+                            random(2) ? SSD1306_WHITE : SSD1306_BLACK);
+    display.invertDisplay(random(100) < 12);
+    display.display();
+    delay(random(30, 80));
+  }
+  display.invertDisplay(false);
+  display.clearDisplay();
+  display.display();
 }
 
 void draw_module_selector() {
