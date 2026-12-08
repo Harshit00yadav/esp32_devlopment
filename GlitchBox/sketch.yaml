@@ -1,0 +1,11 @@
+default_fqbn: esp32:esp32:esp32s3
+default_port: /dev/ttyACM0
+profiles:
+  esp32s3:
+    fqbn: esp32:esp32:esp32s3:USBMode=default
+    platforms:
+      - platform: esp32:esp32
+    libraries:
+      - Adafruit GFX Library (1.13.0)
+      - Adafruit SSD1306 (2.5.17)
+      - dependency: Adafruit BusIO (1.17.4)

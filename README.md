@@ -79,3 +79,6 @@ To clean the firmware and want a clean board to work with.
 ```bash
 esptool --chip esp32s3 -p /dev/ttyACM0 erase-flash
 ```
+
+> TIP :
+> just create a sketch.yaml file in the project folder and compile and upload using `arduino-cli compile --upload`
