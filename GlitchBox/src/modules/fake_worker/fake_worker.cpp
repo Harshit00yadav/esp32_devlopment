@@ -10,6 +10,8 @@ USBHIDKeyboard Keyboard;
 
 bool usb_initialized = false;
 
+static constexpr uint8_t KEY_BACKSPACE_CODE = 0xB2;
+
 // State machine - allocated in begin(), freed in end()
 struct StateMachine {
   enum State {
@@ -27,20 +29,42 @@ struct StateMachine {
   int typed_count = 0;
   int type_target = 0;
   uint32_t last_step_time = 0;
-	uint32_t pause_start = 0;
+  uint32_t step_interval = 0;     // rolled ONCE each time last_step_time is set
+  uint32_t pause_start = 0;
+
+  // Non-blocking key tap: pressed on one tick, released on a later one
+  uint8_t  key_down = 0;          // 0 = nothing held
+  uint32_t key_release_at = 0;
+
+  // Display bookkeeping
+  uint32_t last_display_check = 0;
+  uint32_t cycles = 0;            // completed move/type cycles
+  uint16_t last_heap_kb = 0xFFFF;
+  bool     dirty = true;
   char status_msg[32] = "";
 } *sm = nullptr;
 
-void blink(uint8_t duration, uint8_t R, uint8_t G, uint8_t B) {
-  neopixelWrite(RGB_BUILTIN, R, G, B);
-  delay(duration);
-  neopixelWrite(RGB_BUILTIN, 0, 0, 0);
+static void set_status(const char *msg) {
+  strcpy(sm->status_msg, msg);
+  sm->dirty = true;
 }
 
-void tapKey(uint8_t key) {
+// Stamp the step clock and roll the next interval a single time
+static void arm_step(uint32_t now, uint32_t lo, uint32_t hi) {
+  sm->last_step_time = now;
+  sm->step_interval = random(lo, hi);
+}
+
+static void schedule_next_action(uint32_t now) {
+  sm->state = StateMachine::WAIT_NEXT_ACTION;
+  sm->last_action_time = now;
+  sm->next_action_delay = random(3000, 7000);
+}
+
+static void press_key(uint8_t key, uint32_t now) {
   Keyboard.press(key);
-  delay(random(20, 90));
-  Keyboard.release(key);
+  sm->key_down = key;
+  sm->key_release_at = now + random(20, 90);
 }
 
 void begin(Adafruit_SSD1306 &display) {
@@ -55,6 +79,8 @@ void begin(Adafruit_SSD1306 &display) {
   display.println("USB HID Active");
   display.display();
 
+  uint32_t now = millis();
+
   if (!usb_initialized) {
     Mouse.begin();
     Keyboard.begin();
@@ -62,39 +88,42 @@ void begin(Adafruit_SSD1306 &display) {
     randomSeed(esp_random());
     usb_initialized = true;
 
-    for (int i = 0; i < 10; i++) {
-      blink(50, 32, 0, 0);
-      delay(250);
-    }
-    blink(500, 0, 255, 0);
   }
-
-  // Initialize fresh state
-  sm->state = StateMachine::WAIT_NEXT_ACTION;
-  sm->last_action_time = millis();
-  sm->next_action_delay = random(3000, 7000);
-  strcpy(sm->status_msg, "Starting...");
+	schedule_next_action(now);
+	set_status("Starting...");
 }
 
 void tick(Adafruit_SSD1306 &display) {
   if (!sm) return;
   uint32_t now = millis();
 
-  // --- Periodic display update (every 500ms) ---
-  static uint32_t last_display_update = 0;
-  static int counter = 0;
-  if (now - last_display_update > 500) {
-    last_display_update = now;
-    counter++;
+  // --- Release a held key once its hold time is up ---
+  if (sm->key_down && (int32_t)(now - sm->key_release_at) >= 0) {
+    Keyboard.release(sm->key_down);
+    sm->key_down = 0;
+  }
 
-    display.fillRect(0, 16, 128, 48, SSD1306_BLACK);
-    display.setCursor(0, 16);
-    display.printf("Cycles: %d\n", counter);
-    display.printf("Heap: %d KB\n", ESP.getFreeHeap() / 1024);
-    if (sm->status_msg[0] != '\0') {
-      display.printf("%s\n", sm->status_msg);
+  // --- Display: poll every 500ms, redraw only if something changed ---
+  if (now - sm->last_display_check > 500) {
+    sm->last_display_check = now;
+
+    uint16_t heap_kb = ESP.getFreeHeap() / 1024;
+    if (heap_kb != sm->last_heap_kb) {
+      sm->last_heap_kb = heap_kb;
+      sm->dirty = true;
     }
-    display.display();
+
+    if (sm->dirty) {
+      sm->dirty = false;
+      display.fillRect(0, 16, 128, 48, SSD1306_BLACK);
+      display.setCursor(0, 16);
+      display.printf("Cycles: %u\n", (unsigned)sm->cycles);
+      display.printf("Heap: %u KB\n", (unsigned)heap_kb);
+      if (sm->status_msg[0] != '\0') {
+        display.printf("%s\n", sm->status_msg);
+      }
+      display.display();
+    }
   }
 
   // --- State machine: runs non-blocking ---
@@ -106,16 +135,16 @@ void tick(Adafruit_SSD1306 &display) {
         sm->current_dx = sm->target_dx;
         sm->current_dy = sm->target_dy;
         sm->state = StateMachine::MOVING_OUT;
-        strcpy(sm->status_msg, "Moving out...");
-        sm->last_step_time = now;
+        set_status("Moving out...");
+        arm_step(now, 25, 50);
       }
       break;
 
     case StateMachine::MOVING_OUT: {
-      if (now - sm->last_step_time >= random(25, 50)) {
+      if (now - sm->last_step_time >= sm->step_interval) {
         if (sm->current_dx == 0 && sm->current_dy == 0) {
           sm->state = StateMachine::MOVING_BACK;
-          strcpy(sm->status_msg, "Returning...");
+          set_status("Returning...");
         } else {
           int ddx = sm->current_dx * (int)random(2, 16) / 100;
           int ddy = sm->current_dy * (int)random(2, 16) / 100;
@@ -127,24 +156,23 @@ void tick(Adafruit_SSD1306 &display) {
           sm->current_dx -= ddx;
           sm->current_dy -= ddy;
         }
-        sm->last_step_time = now;
+        arm_step(now, 25, 50);
       }
       break;
     }
 
     case StateMachine::MOVING_BACK: {
-      if (now - sm->last_step_time >= random(25, 50)) {
+      if (now - sm->last_step_time >= sm->step_interval) {
         if (sm->current_dx == -sm->target_dx && sm->current_dy == -sm->target_dy) {
-          sm->state = StateMachine::WAIT_NEXT_ACTION;
-          sm->last_action_time = now;
-          sm->next_action_delay = random(3000, 7000);
-          strcpy(sm->status_msg, "Waiting...");
+          sm->cycles++;
+          schedule_next_action(now);
+          set_status("Waiting...");
 
           if (random(0, 3) == 0) {
             sm->state = StateMachine::TYPING;
             sm->typed_count = 0;
             sm->type_target = random(4, 16);
-            strcpy(sm->status_msg, "Typing...");
+            set_status("Typing...");
           }
         } else {
           int ddx = (-sm->target_dx - sm->current_dx) * (int)random(2, 16) / 100;
@@ -157,54 +185,55 @@ void tick(Adafruit_SSD1306 &display) {
           sm->current_dx += ddx;
           sm->current_dy += ddy;
         }
-        sm->last_step_time = now;
+        arm_step(now, 25, 50);
       }
       break;
     }
 
-		case StateMachine::TYPING: {
-		  // Pause has its own clock, separate from the per-keystroke gate
-		  if (sm->typed_count == sm->type_target + 1) {
-		    if (now - sm->pause_start >= 2000) {
-		      sm->typed_count = -sm->type_target;      // negative = deleting
-		      sm->last_step_time = now;
-		      strcpy(sm->status_msg, "Deleting...");
-		    }
-		    break;
-		  }
-		
-		  if (now - sm->last_step_time >= random(20, 90)) {
-		    if (sm->typed_count < sm->type_target && sm->typed_count >= 0) {
-		      char c = (random(0, 6) == 0) ? ' ' : (char)('a' + random(0, 26));
-		      tapKey(c);
-		      sm->typed_count++;
-		    } else if (sm->typed_count == sm->type_target) {
-		      sm->typed_count = sm->type_target + 1;   // enter pause
-		      sm->pause_start = now;
-		      strcpy(sm->status_msg, "Pausing...");
-		    } else if (sm->typed_count < 0) {
-		      tapKey(0xB2);                            // KEY_BACKSPACE
-		      sm->typed_count++;
-		      if (sm->typed_count == 0) {
-		        sm->state = StateMachine::WAIT_NEXT_ACTION;
-		        sm->last_action_time = now;
-		        sm->next_action_delay = random(3000, 7000);
-		        strcpy(sm->status_msg, "Waiting...");
-		      }
-		    }
-		    sm->last_step_time = now;
-		  }
-		  break;
-		}
+    case StateMachine::TYPING: {
+      // Pause has its own clock, separate from the per-keystroke gate
+      if (sm->typed_count == sm->type_target + 1) {
+        if (now - sm->pause_start >= 2000) {
+          sm->typed_count = -sm->type_target;      // negative = deleting
+          arm_step(now, 40, 180);
+          set_status("Deleting...");
+        }
+        break;
+      }
+
+      // Wait for the previous key to be released before the next press
+      if (sm->key_down) break;
+
+      if (now - sm->last_step_time >= sm->step_interval) {
+        if (sm->typed_count < sm->type_target && sm->typed_count >= 0) {
+          char c = (random(0, 6) == 0) ? ' ' : (char)('a' + random(0, 26));
+          press_key(c, now);
+          sm->typed_count++;
+        } else if (sm->typed_count == sm->type_target) {
+          sm->typed_count = sm->type_target + 1;   // enter pause
+          sm->pause_start = now;
+          set_status("Pausing...");
+        } else if (sm->typed_count < 0) {
+          press_key(KEY_BACKSPACE_CODE, now);
+          sm->typed_count++;
+          if (sm->typed_count == 0) {
+            schedule_next_action(now);
+            set_status("Waiting...");
+          }
+        }
+        arm_step(now, 40, 180);
+      }
+      break;
+    }
 
     default:
-      sm->state = StateMachine::WAIT_NEXT_ACTION;
+      schedule_next_action(now);
       break;
   }
 }
 
 void end() {
-  // Clean up - free state machine
+  Keyboard.releaseAll();
   delete sm;
   sm = nullptr;
 }

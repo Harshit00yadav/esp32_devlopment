@@ -10,6 +10,7 @@
 #define OLED_ADDR           0x3c
 #define SCREEN_W            128
 #define SCREEN_H            64
+#define I2C_CLOCK_HZ        1000000UL
 // ------------[ ROTARY ENCODER ]---------
 #define CLK_PIN             6
 #define DT_PIN              7
@@ -32,7 +33,7 @@ static const int8_t ENC_TABLE[16] = {
 volatile uint8_t enc_state = 0;
 volatile int32_t enc_raw = 0;
 
-Adafruit_SSD1306 display(SCREEN_W, SCREEN_H, &Wire, -1);
+Adafruit_SSD1306 display(SCREEN_W, SCREEN_H, &Wire, -1, I2C_CLOCK_HZ, I2C_CLOCK_HZ);
 
 int current_module = 0;
 bool module_running = false;
