@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../config.h"
 #include "../../module.h"
 #include "../../icons.h"
 
