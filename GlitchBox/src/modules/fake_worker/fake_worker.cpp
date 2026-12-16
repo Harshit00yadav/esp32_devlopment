@@ -11,6 +11,7 @@ USBHIDKeyboard Keyboard;
 bool usb_initialized = false;
 
 static constexpr uint8_t KEY_BACKSPACE_CODE = 0xB2;
+static constexpr int MAX_TABS = 4;
 
 // State machine - allocated in begin(), freed in end()
 struct StateMachine {
@@ -19,7 +20,8 @@ struct StateMachine {
     WAIT_NEXT_ACTION,
     MOVING_OUT,
     MOVING_BACK,
-    TYPING
+    TYPING,
+		SWITCHING
   } state = IDLE;
 
   uint32_t last_action_time = 0;
@@ -35,6 +37,13 @@ struct StateMachine {
   // Non-blocking key tap: pressed on one tick, released on a later one
   uint8_t  key_down = 0;          // 0 = nothing held
   uint32_t key_release_at = 0;
+
+	// Alt+Tab bookkeeping
+	bool away = false;
+	bool alt_held = false;
+	bool type_after = false;
+	int  tabs_left = 0;
+	int  tabs_sent = 0;
 
   // Display bookkeeping
   uint32_t last_display_check = 0;
@@ -65,6 +74,25 @@ static void press_key(uint8_t key, uint32_t now) {
   Keyboard.press(key);
   sm->key_down = key;
   sm->key_release_at = now + random(20, 90);
+}
+
+static void start_typing() {
+  sm->state = StateMachine::TYPING;
+  sm->typed_count = 0;
+  sm->type_target = random(4, 16);
+  set_status("Typing...");
+}
+
+// Away: go back with one Alt+Tab. At home: leave with 1..MAX_TABS Tabs.
+static void start_switch(uint32_t now, bool type_after) {
+  sm->tabs_left = sm->away ? 1 : random(1, MAX_TABS + 1);
+  sm->tabs_sent = 0;
+  sm->type_after = type_after;
+  Keyboard.press(KEY_LEFT_ALT);
+  sm->alt_held = true;
+  sm->state = StateMachine::SWITCHING;
+  set_status(sm->away ? "Tab: returning" : "Tab: leaving");
+  arm_step(now, 60, 150);
 }
 
 void begin(Adafruit_SSD1306 &display) {
@@ -167,13 +195,13 @@ void tick(Adafruit_SSD1306 &display) {
           sm->cycles++;
           schedule_next_action(now);
           set_status("Waiting...");
-
-          if (random(0, 3) == 0) {
-            sm->state = StateMachine::TYPING;
-            sm->typed_count = 0;
-            sm->type_target = random(4, 16);
-            set_status("Typing...");
-          }
+					int roll = random(0, 100);
+          if (roll < 33) {
+            if (sm->away) start_switch(now, true);
+            else start_typing();
+          } else if (roll < 55) {
+            start_switch(now, false);
+					}
         } else {
           int ddx = (-sm->target_dx - sm->current_dx) * (int)random(2, 16) / 100;
           int ddy = (-sm->target_dy - sm->current_dy) * (int)random(2, 16) / 100;
@@ -226,6 +254,30 @@ void tick(Adafruit_SSD1306 &display) {
       break;
     }
 
+		case StateMachine::SWITCHING: {
+      if (sm->key_down || now - sm->last_step_time < sm->step_interval) break;
+
+      if (sm->alt_held) {
+        if (sm->tabs_left > 0) {
+          press_key(KEY_TAB, now);
+          sm->tabs_left--;
+          sm->tabs_sent++;
+          arm_step(now, 120, 300);
+        } else {
+          Keyboard.release(KEY_LEFT_ALT);
+          sm->alt_held = false;
+          sm->away = !sm->away;
+          arm_step(now, 600, 1200);
+        }
+      } else if (sm->type_after) {
+        start_typing();
+      } else {
+        schedule_next_action(now);
+        set_status("Waiting...");
+      }
+      break;
+    }
+
     default:
       schedule_next_action(now);
       break;
@@ -233,7 +285,17 @@ void tick(Adafruit_SSD1306 &display) {
 }
 
 void end() {
+	if (!sm) return;
+  if (sm->alt_held && sm->tabs_sent > 0) sm->away = !sm->away;
   Keyboard.releaseAll();
+  if (sm->away) {
+    delay(300);
+    Keyboard.press(KEY_LEFT_ALT);
+    delay(80);
+    Keyboard.press(KEY_TAB);
+    delay(80);
+    Keyboard.releaseAll();
+  }
   delete sm;
   sm = nullptr;
 }
