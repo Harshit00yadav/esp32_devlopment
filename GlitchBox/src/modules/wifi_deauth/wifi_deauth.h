@@ -4,6 +4,11 @@
 #include "../../module.h"
 #include "../../icons.h"
 
+#include <WiFi.h>
+#include <esp_wifi.h>
+#include <esp_wifi_types.h>
+#include <string.h>
+
 namespace wifi_deauth_mod {
 
 void begin(Adafruit_SSD1306 &display);
