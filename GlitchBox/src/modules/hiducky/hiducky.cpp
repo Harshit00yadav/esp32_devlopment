@@ -26,7 +26,7 @@ void begin(Adafruit_SSD1306 &display) {
   startMs = millis();
 }
 
-void tick(Adafruit_SSD1306 &display) {
+void tick(Adafruit_SSD1306 &display, int delta, bool enter) {
   const int W = infected.width, H = infected.height, ROW = (W + 7) / 8;
   if (sent || millis() - startMs < ENUM_DELAY_MS) return;
   Keyboard.print("Security is myth");

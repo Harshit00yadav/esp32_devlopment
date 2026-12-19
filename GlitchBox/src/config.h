@@ -14,6 +14,9 @@
 #define SW_PIN              15
 #define STEPS_PER_DETENT    2
 
+// ---------[ESP32S3 BOOT BUTTON]---------
+#define BACK_PIN 0
+
 //---------[ MODULE INDEX INDICATOR]------
 #define MII_RADIUS          2
 #define MII_HILIGHT_RADIUS  (MII_RADIUS + 3)

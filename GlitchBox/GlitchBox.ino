@@ -25,10 +25,21 @@ void IRAM_ATTR encode_isr() {
   enc_raw += ENC_TABLE[enc_state];
 }
 
-static int32_t floor_div(int32_t a, int32_t b) {
-  int32_t q = a / b;
-  if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
-  return q;
+static int read_detent_delta() {
+  static int32_t lastRaw = 0;
+  noInterrupts();
+  int32_t raw = enc_raw;
+  interrupts();
+  int32_t detents = (raw - lastRaw) / STEPS_PER_DETENT;
+  lastRaw += detents * STEPS_PER_DETENT;
+  return (int)detents;
+}
+
+static bool pressed_edge(int pin, int& last) {
+  int now = digitalRead(pin);
+  bool edge = (now == LOW && last == HIGH);
+  last = now;
+  return edge;
 }
 
 void startup_animation() {
@@ -94,6 +105,7 @@ void setup() {
   pinMode(CLK_PIN, INPUT_PULLUP);
   pinMode(DT_PIN, INPUT_PULLUP);
   pinMode(SW_PIN, INPUT_PULLUP);
+  pinMode(BACK_PIN, INPUT_PULLUP);
 
   Wire.begin(SDA_PIN, SCK_PIN);
   if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR)) {
@@ -112,40 +124,32 @@ void setup() {
 }
 
 void loop() {
-  static int32_t lastCount = INT32_MIN;
-  static int lastSw = -1;
+  static int lastEnter = HIGH;
+  static int lastBack  = HIGH;
 
-  noInterrupts();
-  int32_t raw = enc_raw;
-  interrupts();
-  int32_t count = floor_div(raw, STEPS_PER_DETENT);
-  count = ((count % MODULE_COUNT) + MODULE_COUNT) % MODULE_COUNT;
-  int sw = digitalRead(SW_PIN);
+  int delta  = read_detent_delta();
+  bool enter = pressed_edge(SW_PIN, lastEnter);
+  bool back  = pressed_edge(BACK_PIN, lastBack);
 
   if (!module_running) {
     // Module selection mode
-    if (count != lastCount) {
-      current_module = count;
+    if (delta != 0) {
+      current_module = ((current_module + delta) % MODULE_COUNT + MODULE_COUNT) % MODULE_COUNT;
       draw_module_selector();
     }
-    if (sw == LOW && lastSw == HIGH) {
+    if (enter) {
       // Start selected module
       module_running = true;
       MODULES[current_module]->begin(display);
     }
-    lastCount = count;
-    lastSw = sw;
   } else {
     // Module running mode
-    if (sw == LOW && lastSw == HIGH) {
-      // Stop module and return to selector
+    if (back) {
       MODULES[current_module]->end();
       module_running = false;
       draw_module_selector();
     } else {
-      // Run module tick
-      MODULES[current_module]->tick(display);
+      MODULES[current_module]->tick(display, delta, enter);
     }
-    lastSw = sw;
   }
 }

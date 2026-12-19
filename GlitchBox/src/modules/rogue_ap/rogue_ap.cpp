@@ -61,7 +61,7 @@ void begin(Adafruit_SSD1306 &display){
 	display.println("[OK] http server");
 	display.display();
 }
-void tick(Adafruit_SSD1306 &display){
+void tick(Adafruit_SSD1306 &display, int delta, bool enter){
 	dns.processNextRequest();
 	server.handleClient();
 }
