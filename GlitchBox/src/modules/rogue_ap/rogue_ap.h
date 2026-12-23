@@ -5,8 +5,10 @@
 #include "../../icons.h"
 
 #include <WiFi.h>
-#include <DNSServer.h>
+#include <WiFiUdp.h>
 #include <WebServer.h>
+#include <esp_netif.h>
+#include <map>
 
 namespace rogue_ap_mod {
 
