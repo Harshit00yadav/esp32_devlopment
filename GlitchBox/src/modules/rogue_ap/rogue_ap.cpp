@@ -2,7 +2,8 @@
 
 namespace rogue_ap_mod {
 
-const char* AP_SSID = "Free Wifi";
+const char* AP_SSID  = "RN30HY";
+const char* AP_PASS  = "1337ca75";
 const char* STA_SSID = "RN30HY";
 const char* STA_PASS = "1337ca75";
 const IPAddress apIP(192, 168, 4, 1);
@@ -57,7 +58,10 @@ int buildSpoofResponse(uint8_t *buf, int len) {
 
 void handleRedirect() {
 	String target = lookupRedirect(server.hostHeader());
-	if (target == "") target = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+	if (target == "") {
+		server.send(404, "text/plain", "Not Found");
+		return;
+	}
 	server.sendHeader("Location", target, true);
 	server.send(302, "text/plain", "");
 }
@@ -83,7 +87,7 @@ void begin(Adafruit_SSD1306 &display){
 	display.println("[OK] Upstream WiFi");
 	display.display();
 	if (!WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0)) ||
-			!WiFi.softAP(AP_SSID)){
+			!WiFi.softAP(AP_SSID, AP_PASS, /*channel*/ 1, /*hidden*/ 0, /*max_conn*/ 1)){
  		display.println("[FAILED] Access-Point");
  		display.display();
  		return;
@@ -104,6 +108,7 @@ void begin(Adafruit_SSD1306 &display){
 	display.println("[OK] DNS + redirect");
 	display.display();
 }
+
 void tick(Adafruit_SSD1306 &display, int delta, bool enter){
 	server.handleClient();
 	int len = dnsUdp.parsePacket();
