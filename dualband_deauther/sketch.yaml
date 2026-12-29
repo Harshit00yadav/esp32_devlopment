@@ -1,0 +1,8 @@
+default_profile: esp32c5
+default_port: /dev/ttyACM0
+profiles:
+  esp32c5:
+    fqbn: esp32:esp32:XIAO_ESP32C5:CDCOnBoot=cdc
+    platforms:
+      - platform: esp32:esp32
+    libraries: []

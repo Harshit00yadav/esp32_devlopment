@@ -21,7 +21,7 @@ arduino-cli board list
 ```
 User should be the part of the group "uucp" to be able to interact with the connected board <br>
 ```bash
-sudo usernod -aG uucp $USER
+sudo usermod -aG uucp $USER
 ```
 
 ---
