@@ -22,13 +22,9 @@ namespace deauth_mod {
 	size_t ap_count();
 	const ScanResult* AP(size_t i);
 
-	// harvest-while-hammering: continuous victim discovery. Arm once before
-	// the hammer loop; drain from the main loop while deauths transmit.
-	// bssids: flat array, 6 bytes per BSSID (both bands of the target).
 	void harvest_start(const char *ssid, const uint8_t *bssids, size_t n_bssids);
 	bool harvest_pop(uint8_t *out_mac);
 
-	// client_macs: flat array, 6 bytes per client (n_clients * 6), may be null
 	esp_err_t send_deauth_hop(const uint8_t *bssid, const uint8_t *client_macs, size_t n_clients, uint16_t reason, int reps);
 	void hop_stats(uint32_t &ok, uint32_t &fail);
 }
